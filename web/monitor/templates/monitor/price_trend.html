@@ -1,0 +1,182 @@
+{% extends 'monitor/base.html' %}
+{% block title %}{{ product.title }} - 价格趋势{% endblock %}
+
+{% block content %}
+<div class="row">
+    <div class="col-md-12">
+        <div class="d-flex justify-content-between align-items-center mb-3">
+            <h2>{{ product.title }}</h2>
+            <div>
+                <a href="javascript:history.back()" class="btn btn-outline-secondary me-2">← 返回</a>
+                {% if user.is_authenticated %}
+                    {% if followed %}
+                    <form action="{% url 'monitor:unfollow' category=category platform=platform sku=product.sku %}" method="post" style="display: inline;">
+                        {% csrf_token %}
+                        <button type="submit" class="btn btn-warning">取消关注</button>
+                    </form>
+                    {% else %}
+                    <form action="{% url 'monitor:follow' category=category platform=platform sku=product.sku %}" method="post" style="display: inline;">
+                        {% csrf_token %}
+                        <button type="submit" class="btn btn-success">关注</button>
+                    </form>
+                    {% endif %}
+                {% else %}
+                    <a href="{% url 'monitor:login' %}?next={{ request.path }}" class="btn btn-secondary">登录后关注</a>
+                {% endif %}
+            </div>
+        </div>
+        <p>
+            <strong>平台：</strong>{{ platform|upper }} |
+            <strong>品类：</strong>{{ category|capfirst }} |
+            <strong>商品链接：</strong><a href="{{ product.url }}" target="_blank">查看详情</a>
+        </p>
+        <button type="button" class="btn btn-outline-secondary mb-3" id="analyzeBtn">🔍 价格趋势分析</button>
+        <div id="priceChart" style="width: 100%; height: 500px;"></div>
+    </div>
+</div>
+
+<!-- 可拖拽的模态框（原有） -->
+<div class="modal fade" id="analysisModal" tabindex="-1" aria-labelledby="analysisModalLabel" aria-hidden="true" style="display: none;">
+    <div class="modal-dialog modal-lg" id="draggableModal">
+        <div class="modal-content">
+            <div class="modal-header" style="cursor: move; background-color: #f8f9fa;">
+                <h5 class="modal-title" id="analysisModalLabel">价格趋势分析报告</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body" id="analysisContent">
+                加载中...
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">关闭</button>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script src="https://cdn.bootcdn.net/ajax/libs/echarts/5.4.0/echarts.min.js"></script>
+<script>
+    // ---------- 价格趋势图表（不变）----------
+    var chartDom = document.getElementById('priceChart');
+    var myChart = echarts.init(chartDom);
+    var option = {
+        title: { text: '价格走势' },
+        tooltip: { trigger: 'axis' },
+        legend: { data: ['原价', '现价'] },
+        xAxis: {
+            type: 'category',
+            data: {{ dates|safe }},
+            axisLabel: { rotate: 45 }
+        },
+        yAxis: { type: 'value', name: '价格 (元)' },
+        series: [
+            { name: '原价', type: 'line', data: {{ original_prices|safe }}, smooth: true, lineStyle: { color: '#f39c12' } },
+            { name: '现价', type: 'line', data: {{ current_prices|safe }}, smooth: true, lineStyle: { color: '#e74c3c' } }
+        ]
+    };
+    myChart.setOption(option);
+
+    // ---------- 价格趋势分析按钮（不变）----------
+    document.getElementById('analyzeBtn').addEventListener('click', function() {
+        var modal = new bootstrap.Modal(document.getElementById('analysisModal'));
+        var contentDiv = document.getElementById('analysisContent');
+        contentDiv.innerHTML = '正在分析价格数据，请稍候...';
+        modal.show();
+
+        fetch(window.location.href + '?analyze=1')
+            .then(response => response.json())
+            .then(data => {
+                var html = '';
+                if (data.conclusion === '真实降价') {
+                    html += '<div class="alert alert-success"><strong>✅ 结论：真实降价</strong><br>当前价格已显著低于近30日均价，且无“先涨后降”行为，建议关注。</div>';
+                } else if (data.conclusion === '先涨后降') {
+                    html += '<div class="alert alert-danger"><strong>⚠️ 结论：先涨后降（虚假折扣）</strong><br>商品在促销前存在明显涨价行为，当前折扣可能是虚假优惠，请谨慎购买。</div>';
+                } else if (data.conclusion === '涨价不宜现在入手') {
+                    html += '<div class="alert alert-warning"><strong>📈 结论：涨价不宜现在入手</strong><br>近期价格呈上涨趋势，建议观望。</div>';
+                } else {
+                    html += '<div class="alert alert-secondary">' + data.conclusion + '</div>';
+                }
+                html += '<hr><h6>详细数据</h6>';
+                html += '<ul>';
+                html += '<li>当前到手价：¥' + data.details.current_price + '</li>';
+                html += '<li>近30日均价：¥' + data.details.avg_price_30d + '</li>';
+                html += '<li>价格偏离度：' + data.details.price_ratio + '%</li>';
+                html += '<li>综合评分：' + data.score + '分</li>';
+                if (data.details.suspicious_events && data.details.suspicious_events.length > 0) {
+                    html += '<li>检测到先涨后降事件：' + data.details.suspicious_events.length + '次</li>';
+                }
+                html += '</ul>';
+                contentDiv.innerHTML = html;
+            })
+            .catch(err => {
+                console.error(err);
+                contentDiv.innerHTML = '<div class="alert alert-danger">分析失败，请稍后重试。</div>';
+            });
+    });
+
+    // ---------- 模态框拖拽功能（不变）----------
+    (function() {
+        var modalElement = document.getElementById('analysisModal');
+        var dragHandle = null;
+        var modalDialog = null;
+        var isDragging = false;
+        var startX, startY, initialLeft, initialTop;
+
+        modalElement.addEventListener('shown.bs.modal', function() {
+            dragHandle = modalElement.querySelector('.modal-header');
+            modalDialog = modalElement.querySelector('.modal-dialog');
+            if (!dragHandle || !modalDialog) return;
+            modalDialog.style.position = 'fixed';
+            modalDialog.style.margin = '0';
+            var rect = modalDialog.getBoundingClientRect();
+            modalDialog.style.left = rect.left + 'px';
+            modalDialog.style.top = rect.top + 'px';
+            dragHandle.addEventListener('mousedown', onMouseDown);
+        });
+
+        modalElement.addEventListener('hidden.bs.modal', function() {
+            if (dragHandle) {
+                dragHandle.removeEventListener('mousedown', onMouseDown);
+            }
+            document.removeEventListener('mousemove', onMouseMove);
+            document.removeEventListener('mouseup', onMouseUp);
+            isDragging = false;
+        });
+
+        function onMouseDown(e) {
+            if (e.button !== 0) return;
+            e.preventDefault();
+            isDragging = true;
+            startX = e.clientX;
+            startY = e.clientY;
+            var rect = modalDialog.getBoundingClientRect();
+            initialLeft = rect.left;
+            initialTop = rect.top;
+            document.addEventListener('mousemove', onMouseMove);
+            document.addEventListener('mouseup', onMouseUp);
+        }
+
+        function onMouseMove(e) {
+            if (!isDragging) return;
+            e.preventDefault();
+            var dx = e.clientX - startX;
+            var dy = e.clientY - startY;
+            var newLeft = initialLeft + dx;
+            var newTop = initialTop + dy;
+            var maxLeft = window.innerWidth - modalDialog.offsetWidth;
+            var maxTop = window.innerHeight - modalDialog.offsetHeight;
+            newLeft = Math.min(Math.max(0, newLeft), maxLeft);
+            newTop = Math.min(Math.max(0, newTop), maxTop);
+            modalDialog.style.left = newLeft + 'px';
+            modalDialog.style.top = newTop + 'px';
+        }
+
+        function onMouseUp(e) {
+            isDragging = false;
+            document.removeEventListener('mousemove', onMouseMove);
+            document.removeEventListener('mouseup', onMouseUp);
+        }
+    })();
+</script>
+{% endblock %}

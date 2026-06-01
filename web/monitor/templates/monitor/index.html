@@ -1,0 +1,33 @@
+{% extends 'monitor/base.html' %}
+{% block title %}降价商品看板{% endblock %}
+
+{% block content %}
+<h2 class="mb-4">🔥 降价商品推荐</h2>
+<div class="row">
+    {% for row in items %}
+        {% for item in row %}
+        <div class="col-md-6 mb-4">
+            <div class="card h-100 position-relative">
+                <div class="card-body">
+                    <h5 class="card-title">{{ item.product.title }}</h5>
+                    <p class="card-text">
+                        <strong>平台：</strong>{{ item.platform|upper }}<br>
+                        <strong>品类：</strong>{{ item.category|capfirst }}<br>
+                        <strong>当前价：</strong>¥{{ item.product.current_price }}<br>
+                        <strong>降价幅度：</strong><span class="text-danger">-{{ item.drop_rate|floatformat:2 }}%</span>
+                    </p>
+                    <a href="{% url 'monitor:price_trend' category=item.category platform=item.platform sku=item.product.sku %}" class="btn btn-primary">查看趋势</a>
+                </div>
+                <div class="discount-badge">
+                    ↓{{ item.drop_rate|floatformat:0 }}%
+                </div>
+            </div>
+        </div>
+        {% endfor %}
+    {% empty %}
+        <div class="col-12">
+            <div class="alert alert-info">暂无降价商品</div>
+        </div>
+    {% endfor %}
+</div>
+{% endblock %}

@@ -1,0 +1,55 @@
+{% extends 'monitor/base.html' %}
+{% block title %}我的关注{% endblock %}
+
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-4">
+    <h2>我关注的商品</h2>
+    <a href="{% url 'monitor:index' %}" class="btn btn-secondary">返回首页</a>
+</div>
+
+{% if follows %}
+    <table class="table table-striped table-hover">
+        <thead>
+            <tr>
+                <th>标题</th>
+                <th>平台</th>
+                <th>品类</th>
+                <th>当前价</th>
+                <th>操作</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for follow in follows %}
+                {% if follow.product %}
+                <tr>
+                    <td>{{ follow.product.title }}</td>
+                    <td>
+                        {% if follow.platform == 'jd' %}京东
+                        {% elif follow.platform == 'tb' %}淘宝
+                        {% else %}{{ follow.platform|upper }}
+                        {% endif %}
+                    </td>
+                    <td>{{ follow.category|capfirst }}</td>
+                    <td>¥{{ follow.product.current_price }}</td>
+                    <td>
+                        <a href="{% url 'monitor:price_trend' category=follow.category platform=follow.platform sku=follow.sku %}" class="btn btn-sm btn-info">查看趋势</a>
+                        <form action="{% url 'monitor:unfollow' category=follow.category platform=follow.platform sku=follow.sku %}" method="post" style="display: inline;">
+                            {% csrf_token %}
+                            <button type="submit" class="btn btn-sm btn-danger" onclick="return confirm('确认取消关注？');">取消关注</button>
+                        </form>
+                    </td>
+                </tr>
+                {% else %}
+                <tr class="table-secondary">
+                    <td colspan="5">商品已不存在（可能已被删除）：{{ follow.sku }}</td>
+                </tr>
+                {% endif %}
+            {% endfor %}
+        </tbody>
+    </table>
+{% else %}
+    <div class="alert alert-info">
+        您还没有关注任何商品。去<a href="{% url 'monitor:index' %}" class="alert-link">商品列表</a>添加关注吧！
+    </div>
+{% endif %}
+{% endblock %}
